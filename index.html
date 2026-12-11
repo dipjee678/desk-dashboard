@@ -47,7 +47,7 @@
 
   /* ---------- Orbit clock ---------- */
   #dial { height: 100%; max-width: 100%; overflow: visible; flex: none; transition: height .6s; }
-  body.music-on #dial { height: 64vh; }
+  body.music-on #dial { height: 57vh; }
   .tick { stroke: rgba(255,255,255,.16); stroke-width: .6; }
   .tick.major { stroke: rgba(255,255,255,.42); stroke-width: 1; }
   .tick.past { stroke: rgba(139,92,246,.75); }
@@ -145,6 +145,18 @@
   .m-btn.main svg { fill: #05070d; }
   .m-btn:active { transform: scale(.92); }
 
+  .m-vol { display: flex; align-items: center; gap: 1.2vh; margin-top: 1vh; }
+  .m-vol.off { opacity: .35; }
+  .m-vol svg { flex: none; width: 3.4vh; height: 3.4vh; fill: var(--muted); }
+  .m-vol .v-num { flex: none; width: 5.5vh; text-align: right; font-size: 2.6vh; color: var(--muted); font-family: "Space Grotesk", sans-serif; }
+  .slider { -webkit-appearance: none; appearance: none; flex: 1; height: 4.6vh; background: transparent; margin: 0; touch-action: none; }
+  .slider:focus { outline: none; }
+  .slider::-webkit-slider-runnable-track { height: 1.2vh; border-radius: 1vh;
+    background: linear-gradient(90deg, #1ed760, #1ed760) 0 0 / var(--v, 50%) 100% no-repeat, rgba(255,255,255,.14); }
+  .slider::-webkit-slider-thumb { -webkit-appearance: none; width: 3.8vh; height: 3.8vh; border-radius: 50%; background: #fff; margin-top: -1.3vh; box-shadow: 0 .4vh 1.2vh rgba(0,0,0,.5); }
+  .slider::-moz-range-track { height: 1.2vh; border-radius: 1vh; background: rgba(255,255,255,.14); }
+  .slider::-moz-range-progress { height: 1.2vh; border-radius: 1vh; background: #1ed760; }
+  .slider::-moz-range-thumb { width: 3.8vh; height: 3.8vh; border: 0; border-radius: 50%; background: #fff; }
   .m-btn.small { width: 5.4vh; height: 5.4vh; background: transparent; }
   .m-btn.small svg { fill: #1ed760; }
 
@@ -199,6 +211,8 @@
     .app { grid-template-rows: auto 1fr; } #dial { height: 34vh; } body.music-on #dial { height: 26vh; }
     .art { width: 9vh; height: 9vh; } .m-src, .m-time { font-size: 1.4vh; } .m-title { font-size: 2.4vh; } .m-artist { font-size: 1.8vh; }
     .m-btn { width: 4.4vh; height: 4.4vh; } .m-btn svg { width: 2vh; height: 2vh; }
+    .m-vol svg { width: 2vh; height: 2vh; } .m-vol .v-num { font-size: 1.5vh; width: 4vh; } .slider { height: 3vh; }
+    .slider::-webkit-slider-thumb { width: 2.4vh; height: 2.4vh; margin-top: -.75vh; } .slider::-webkit-slider-runnable-track { height: .9vh; }
   }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
@@ -258,6 +272,11 @@
             <div class="m-btn" data-cmd="next"><svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></div>
             <div class="m-btn small" data-cmd="connect"><svg viewBox="0 0 24 24"><path d="M17 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-5 2.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm0 15.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg></div>
           </div>
+        </div>
+        <div class="m-vol" id="mVol">
+          <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>
+          <input type="range" class="slider" id="volSlider" min="0" max="100" step="1" value="50">
+          <span class="v-num" id="volNum"></span>
         </div>
       </div>
     </div>
@@ -621,6 +640,7 @@ function renderMusic() {
   $('mArtist').textContent = MUSIC.artist || '';
   $('mSrc').textContent = MUSIC.playing ? 'Now playing' + (MUSIC.device ? ' · ' + MUSIC.device : '') : 'Paused';
   $('mPlayIcon').setAttribute('d', MUSIC.playing ? ICON_PAUSE : ICON_PLAY);
+  syncSlider();
   if (MUSIC.art !== lastArt) {
     lastArt = MUSIC.art || '';
     $('mArt').style.backgroundImage = lastArt ? 'url("' + lastArt + '")' : '';
@@ -670,6 +690,32 @@ document.getElementById('music').addEventListener('click', function (ev) {
     function (e) { setStatus('err', 'Spotify: ' + e); setTimeout(pollMusic, 900); });
 });
 
+/* ================= On-screen volume slider ================= */
+var sliderBusyUntil = 0, sliderTimer = null;
+function paintSlider(v) { $('volSlider').style.setProperty('--v', v + '%'); $('volNum').textContent = v + '%'; }
+function syncSlider() {
+  if (!MUSIC) return;
+  var ok = MUSIC.supportsVolume !== false && MUSIC.volume !== null && MUSIC.volume !== undefined;
+  $('mVol').className = 'm-vol' + (ok ? '' : ' off');
+  $('volSlider').disabled = !ok;
+  if (!ok) { $('volNum').textContent = ''; paintSlider(0); $('volNum').textContent = '–'; return; }
+  if (Date.now() < sliderBusyUntil) return;          // don't jump while you're dragging
+  $('volSlider').value = MUSIC.volume; paintSlider(MUSIC.volume);
+}
+function sendVolume(v, onErr) {
+  if (MUSIC) MUSIC.volume = v;
+  sliderBusyUntil = Date.now() + 4000;
+  clearTimeout(sliderTimer);
+  sliderTimer = setTimeout(function () {
+    if (isDemo) return;
+    apiGet({ action: 'control', cmd: 'volume', value: v }, function () {}, function (e) { setStatus('err', 'Volume: ' + e); if (onErr) onErr(e); });
+  }, 300);
+}
+$('volSlider').addEventListener('input', function () {
+  var v = +this.value; paintSlider(v); sendVolume(v);
+  VOL = v; drawVol();
+});
+
 /* ================= Spotify Connect sheet (devices + volume) ================= */
 var DEVICES = [], VOL = null, volTimer = null, sheetTimer = null;
 var DEV_ICONS = {
@@ -706,7 +752,7 @@ function renderSheet() {
     $('curIc').innerHTML = devIcon(cur.type);
     $('curName').textContent = cur.name;
     $('curSub').textContent = MUSIC ? (MUSIC.playing ? '▶ ' : '❚❚ ') + MUSIC.title + ' – ' + MUSIC.artist : 'Ready';
-    if (VOL === null || !volTimer) VOL = cur.volume;
+    if (VOL === null || Date.now() > sliderBusyUntil) VOL = cur.volume;
     $('vol').className = 'vol' + (cur.supportsVolume ? '' : ' off');
     drawVol();
   } else {
@@ -730,12 +776,8 @@ function setVol(v) {
   var cur = DEVICES.filter(function (d) { return d.active; })[0];
   if (!cur || !cur.supportsVolume) return;
   VOL = Math.max(0, Math.min(100, Math.round(v))); drawVol(); sheetKeepAlive();
-  clearTimeout(volTimer);
-  volTimer = setTimeout(function () {
-    volTimer = null; cur.volume = VOL;
-    if (isDemo) return;
-    apiGet({ action: 'control', cmd: 'volume', value: VOL }, function () {}, function (e) { $('shNote').textContent = 'Volume: ' + e; });
-  }, 350);
+  cur.volume = VOL; $('volSlider').value = VOL; paintSlider(VOL);
+  sendVolume(VOL, function (e) { $('shNote').textContent = 'Volume: ' + e; });
 }
 $('vol').addEventListener('click', function (ev) {
   var b = ev.target.getAttribute && ev.target.getAttribute('data-vol');
@@ -815,7 +857,7 @@ function demo() {
 
 function demoMusic() {
   return { active: true, playing: true, title: 'Midnight City Lights', artist: 'Demo Artist', device: 'Laptop',
-    progress: 74000, duration: 213000,
+    progress: 74000, duration: 213000, volume: 60, supportsVolume: true,
     art: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff3d77"/><stop offset="1" stop-color="#3a1c71"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><circle cx="50" cy="56" r="22" fill="#ffb347" opacity=".9"/><rect y="62" width="100" height="38" fill="#1a1033"/></svg>') };
 }
 
