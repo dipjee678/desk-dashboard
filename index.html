@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Desk Dashboard</title>
+<meta name="claude:search" content="A dark, landscape desk dashboard for an old Android phone. A large clock with date and weather sits on the left; overdue, today, tomorrow and upcoming Google Tasks plus calendar events sit on the right, and tapping a task twice marks it done. Like a smart display or a to-do wall panel.">
+<style>
+  /* ========== Colors & theme: change these to restyle the whole dashboard ========== */
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel-2: #1c232d;
+    --text: #e6edf3;
+    --muted: #8b98a8;
+    --accent: #7ee2a8;   /* green: done / OK */
+    --today: #79c0ff;    /* blue: today */
+    --warn: #ff8a80;     /* red: overdue */
+    --soon: #f2c879;     /* amber: tomorrow */
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
+  body {
+    font-family: "Roboto", "Segoe UI", system-ui, -apple-system, sans-serif;
+    -webkit-user-select: none; user-select: none; cursor: default;
+  }
+
+  .app { display: grid; grid-template-columns: 42% 58%; height: 100vh; padding: 10px; gap: 10px; }
+
+  /* ---------- Left: clock ---------- */
+  .left {
+    display: flex; flex-direction: column; justify-content: space-between;
+    background: var(--panel); border-radius: var(--radius); padding: 14px 16px; min-height: 0; overflow: hidden;
+  }
+  .clock-row { display: flex; align-items: flex-end; gap: 8px; line-height: 1; }
+  .clock { font-size: 26vh; font-weight: 300; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
+  .clock-side { display: flex; flex-direction: column; padding-bottom: 2.6vh; gap: 6px; }
+  .period { font-size: 6vh; color: var(--today); font-weight: 500; }
+  .seconds { font-size: 5vh; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .date { font-size: 6vh; margin-top: 1vh; }
+  .date small { color: var(--muted); font-size: 5.4vh; }
+  body.with-prayer .clock { font-size: 21vh; }
+  body.with-prayer .weather { margin-top: .6vh; }
+  body.with-prayer .weather .icon { font-size: 7vh; } body.with-prayer .weather .temp { font-size: 6.5vh; }
+
+  .weather { display: flex; align-items: center; gap: 10px; margin-top: 1.5vh; }
+  .weather .icon { font-size: 9vh; line-height: 1; }
+  .weather .temp { font-size: 8vh; font-weight: 500; }
+  .weather .meta { color: var(--muted); font-size: 4.2vh; line-height: 1.35; }
+
+  .prayer { display: flex; justify-content: space-between; gap: 4px; margin-top: 1.2vh; font-size: 3.8vh; }
+  .prayer div { text-align: center; flex: 1; background: var(--panel-2); border-radius: 8px; padding: 3px 0; }
+  .prayer div.next { outline: 1px solid var(--accent); }
+  .prayer span { display: block; color: var(--muted); font-size: 3.2vh; }
+
+  .next-event { background: var(--panel-2); border-radius: 10px; padding: 8px 10px; margin-top: 1.2vh; border-left: 4px solid var(--today); }
+  .next-event .label { color: var(--muted); font-size: 3.6vh; text-transform: uppercase; letter-spacing: .5px; }
+  .next-event .title { font-size: 5vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .next-event .when { color: var(--today); font-size: 4vh; }
+
+  .summary { display: flex; gap: 6px; margin-top: 1.2vh; flex-wrap: wrap; }
+  .pill { font-size: 3.8vh; padding: 3px 10px; border-radius: 999px; background: var(--panel-2); }
+  .pill.warn { color: var(--warn); }
+  .pill.today { color: var(--today); }
+
+  /* ---------- Right: tasks & calendar ---------- */
+  .right {
+    background: var(--panel); border-radius: var(--radius); padding: 10px 12px 0;
+    overflow-y: auto; -webkit-overflow-scrolling: touch; min-height: 0;
+  }
+  .right::-webkit-scrollbar { width: 0; }
+  .section { margin-bottom: 10px; }
+  .section h3 {
+    font-size: 4.2vh; font-weight: 500; color: var(--muted); margin: 4px 2px 6px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .section h3 .count { font-weight: 400; font-size: 3.6vh; }
+  .section.overdue h3 { color: var(--warn); }
+  .section.today h3 { color: var(--today); }
+  .section.tomorrow h3 { color: var(--soon); }
+
+  .task {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--panel-2); border-radius: 10px; padding: 7px 10px; margin-bottom: 6px;
+    transition: opacity .35s, transform .35s;
+  }
+  .task.done { opacity: 0; transform: translateX(30px); }
+  .check {
+    flex: none; width: 6.5vh; height: 6.5vh; min-width: 22px; min-height: 22px;
+    border-radius: 50%; border: 2px solid var(--muted); display: flex; align-items: center; justify-content: center;
+    font-size: 4vh; color: transparent;
+  }
+  .overdue .check { border-color: var(--warn); }
+  .today .check { border-color: var(--today); }
+  .check.armed { background: var(--accent); border-color: var(--accent); color: #0d1117; }
+  .task-body { flex: 1; min-width: 0; }
+  .task-title { font-size: 4.8vh; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .task-meta { font-size: 3.4vh; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hint { font-size: 3.4vh; color: var(--accent); }
+
+  .event {
+    display: flex; gap: 10px; align-items: center;
+    background: var(--panel-2); border-radius: 10px; padding: 7px 10px; margin-bottom: 6px; border-left: 4px solid var(--today);
+  }
+  .event.now { box-shadow: 0 0 0 1px var(--accent) inset; }
+  .event-time { flex: none; width: 18vh; font-size: 3.8vh; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .event-title { font-size: 4.6vh; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .day-label { font-size: 3.6vh; color: var(--muted); margin: 8px 2px 4px; }
+
+  .empty { color: var(--muted); font-size: 4.2vh; text-align: center; padding: 18px 0; }
+  .all-clear { text-align: center; padding: 24px 0 10px; }
+  .all-clear .big { font-size: 14vh; }
+  .all-clear div { font-size: 5vh; color: var(--accent); }
+
+  /* Sync status dot */
+  .status {
+    position: fixed; right: 14px; bottom: 12px; font-size: 3vh; color: var(--muted);
+    display: flex; align-items: center; gap: 5px; background: rgba(13,17,23,.85); padding: 2px 8px; border-radius: 999px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .dot.err { background: var(--warn); }
+  .dot.wait { background: var(--soon); }
+
+  /* Night dimming */
+  .night { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 1.5s; }
+  .night.on { opacity: .78; pointer-events: auto; }
+
+  /* Portrait layout */
+  @media (orientation: portrait) {
+    .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    .clock { font-size: 14vh; }
+    .period, .seconds { font-size: 3vh; }
+    .date { font-size: 3.4vh; } .date small { font-size: 3vh; }
+    .weather .icon { font-size: 5vh; } .weather .temp { font-size: 4.4vh; } .weather .meta { font-size: 2.3vh; }
+    .next-event .label, .pill, .prayer { font-size: 2.2vh; } .prayer span { font-size: 1.9vh; }
+    .next-event .title { font-size: 2.8vh; } .next-event .when { font-size: 2.3vh; }
+    .section h3 { font-size: 2.4vh; } .section h3 .count { font-size: 2vh; }
+    .task-title { font-size: 2.7vh; } .task-meta, .hint { font-size: 1.9vh; }
+    .check { width: 3.6vh; height: 3.6vh; font-size: 2.2vh; }
+    .event-time { width: 10vh; font-size: 2.1vh; } .event-title { font-size: 2.6vh; }
+    .day-label, .empty { font-size: 2.1vh; } .status { font-size: 1.7vh; }
+    .all-clear .big { font-size: 7vh; } .all-clear div { font-size: 2.8vh; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="left">
+    <div>
+      <div class="clock-row">
+        <div class="clock" id="clock">--:--</div>
+        <div class="clock-side">
+          <div class="period" id="period"></div>
+          <div class="seconds" id="seconds"></div>
+        </div>
+      </div>
+      <div class="date" id="date"></div>
+      <div class="weather" id="weather" style="display:none"></div>
+      <div class="prayer" id="prayer" style="display:none"></div>
+    </div>
+    <div>
+      <div class="next-event" id="nextEvent" style="display:none"></div>
+      <div class="summary" id="summary"></div>
+    </div>
+  </div>
+  <div class="right" id="right">
+    <div class="empty">Loading…</div>
+  </div>
+</div>
+<div class="status"><span class="dot wait" id="dot"></span><span id="statusText">Connecting…</span></div>
+<div class="night" id="night"></div>
+
+<script>
+/* ===================== Page settings ===================== */
+var SETTINGS = {
+  CLOCK_24H: false,         // true = 24-hour clock (15:30), false = 12-hour (3:30 PM)
+  REFRESH_MINUTES: 2,       // how often to pull new tasks/events
+  FULL_RELOAD_HOURS: 6,     // full page reload interval (keeps an old phone's memory clean)
+  NIGHT_START: 23,          // hour (0-23) when the screen dims
+  NIGHT_END: 6,             // hour (0-23) when it brightens again
+  UPCOMING_DAYS: 7          // "Upcoming" shows tasks due within this many days
+};
+
+/* ===================== Helpers ===================== */
+var MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+var MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+var DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+var DAYS_SHORT = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+function pad(x) { return x < 10 ? '0' + x : '' + x; }
+function plural(x, word) { return x + ' ' + word + (x === 1 ? '' : 's'); }
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function fmtTime(d) {
+  var h = d.getHours(), m = d.getMinutes();
+  if (SETTINGS.CLOCK_24H) return pad(h) + ':' + pad(m);
+  return (h % 12 || 12) + ':' + pad(m);
+}
+function ampm(d) { return d.getHours() < 12 ? 'AM' : 'PM'; }
+function fmtTimeP(d) { return SETTINGS.CLOCK_24H ? fmtTime(d) : fmtTime(d) + ' ' + ampm(d); }
+function dayKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function parseDayKey(k) { var p = k.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+function addDays(d, x) { var r = new Date(d.getTime()); r.setDate(r.getDate() + x); return r; }
+function daysBetween(aKey, bKey) { return Math.round((parseDayKey(bKey) - parseDayKey(aKey)) / 86400000); }
+function shortDate(k) { var d = parseDayKey(k); return DAYS_SHORT[d.getDay()] + ', ' + MONTHS_SHORT[d.getMonth()] + ' ' + d.getDate(); }
+
+var WEATHER = {
+  0: ['☀️', 'Clear sky'], 1: ['🌤️', 'Mostly clear'], 2: ['⛅', 'Partly cloudy'], 3: ['☁️', 'Overcast'],
+  45: ['🌫️', 'Fog'], 48: ['🌫️', 'Dense fog'],
+  51: ['🌦️', 'Light drizzle'], 53: ['🌦️', 'Drizzle'], 55: ['🌦️', 'Heavy drizzle'],
+  61: ['🌧️', 'Light rain'], 63: ['🌧️', 'Rain'], 65: ['🌧️', 'Heavy rain'],
+  80: ['🌦️', 'Light showers'], 81: ['🌧️', 'Showers'], 82: ['⛈️', 'Violent showers'],
+  95: ['⛈️', 'Thunderstorm'], 96: ['⛈️', 'Thunderstorm, hail'], 99: ['⛈️', 'Thunderstorm, hail']
+};
+
+/* ===================== State ===================== */
+var API = '', KEY = '';
+var DATA = null;
+var lastOk = null;
+var armedTask = null, armTimer = null;
+var nightWakeUntil = 0;
+
+// Read the API address and key from the link:  index.html#api=https://script.google.com/macros/s/XXXX/exec&key=YYYY
+(function () {
+  var h = (location.hash || '').replace(/^#/, '') + '&' + (location.search || '').replace(/^\?/, '');
+  h.split('&').forEach(function (kv) {
+    var i = kv.indexOf('='); if (i < 1) return;
+    var k = kv.substring(0, i), v = decodeURIComponent(kv.substring(i + 1));
+    if (k === 'api') API = v; if (k === 'key') KEY = v;
+  });
+})();
+var isDemo = !API;
+
+function apiGet(params, ok, fail) {
+  var q = 'key=' + encodeURIComponent(KEY);
+  for (var k in params) q += '&' + k + '=' + encodeURIComponent(params[k]);
+  var xhr = new XMLHttpRequest();
+  xhr.open('GET', API + (API.indexOf('?') < 0 ? '?' : '&') + q + '&_=' + Date.now());
+  xhr.timeout = 30000;
+  xhr.onload = function () {
+    var d = null;
+    try { d = JSON.parse(xhr.responseText); } catch (e) {}
+    if (xhr.status === 200 && d && !d.error) ok(d); else fail(d && d.error ? d.error : 'HTTP ' + xhr.status);
+  };
+  xhr.onerror = xhr.ontimeout = function () { fail('network'); };
+  xhr.send();
+}
+
+/* ===================== Clock ===================== */
+function tick() {
+  var now = new Date();
+  document.getElementById('clock').textContent = fmtTime(now);
+  document.getElementById('seconds').textContent = pad(now.getSeconds());
+  document.getElementById('period').textContent = SETTINGS.CLOCK_24H ? '' : ampm(now);
+  document.getElementById('date').innerHTML =
+    DAYS[now.getDay()] + '<small>, ' + MONTHS[now.getMonth()] + ' ' + now.getDate() + '</small>';
+
+  var h = now.getHours();
+  var isNight = SETTINGS.NIGHT_START > SETTINGS.NIGHT_END
+    ? (h >= SETTINGS.NIGHT_START || h < SETTINGS.NIGHT_END)
+    : (h >= SETTINGS.NIGHT_START && h < SETTINGS.NIGHT_END);
+  document.getElementById('night').className = (isNight && Date.now() > nightWakeUntil) ? 'night on' : 'night';
+
+  // Re-sort once a minute so "today", running events and countdowns stay correct
+  if (now.getSeconds() === 0 && DATA) render();
+  updateStatus();
+}
+
+/* ===================== Data ===================== */
+function fetchData() {
+  if (isDemo) { DATA = demoData(); lastOk = new Date(); render(); return; }
+  apiGet({}, function (d) { DATA = d; lastOk = new Date(); render(); },
+    function (err) {
+      if (err === 'Invalid key') { setStatus('err', 'Wrong key: check the link'); return; }
+      setStatus('err', 'Offline · ' + (lastOk ? 'last update ' + fmtTimeP(lastOk) : 'retrying'));
+    });
+}
+function setStatus(kind, text) {
+  document.getElementById('dot').className = 'dot ' + kind;
+  document.getElementById('statusText').textContent = text;
+}
+function updateStatus() {
+  if (!lastOk) return;
+  var mins = Math.floor((Date.now() - lastOk.getTime()) / 60000);
+  if (mins > SETTINGS.REFRESH_MINUTES * 3) setStatus('err', 'Last update ' + mins + ' min ago');
+  else if (DATA && DATA.errors && DATA.errors.length) setStatus('err', DATA.errors[0]);
+  else setStatus('', isDemo ? 'Demo data' : 'Updated ' + fmtTimeP(lastOk));
+}
+
+/* ===================== Render ===================== */
+function render() {
+  if (!DATA) return;
+  var now = new Date();
+  var todayK = dayKey(now);
+  var tomorrowK = dayKey(addDays(now, 1));
+
+  // ---- Group tasks ----
+  var groups = { overdue: [], today: [], tomorrow: [], upcoming: [], later: 0, nodate: [] };
+  (DATA.tasks || []).forEach(function (t) {
+    if (!t.due) groups.nodate.push(t);
+    else if (t.due < todayK) groups.overdue.push(t);
+    else if (t.due === todayK) groups.today.push(t);
+    else if (t.due === tomorrowK) groups.tomorrow.push(t);
+    else if (daysBetween(todayK, t.due) <= SETTINGS.UPCOMING_DAYS) groups.upcoming.push(t);
+    else groups.later++;
+  });
+  var byDue = function (a, b) { return a.due < b.due ? -1 : a.due > b.due ? 1 : 0; };
+  groups.overdue.sort(byDue); groups.upcoming.sort(byDue);
+
+  // ---- Events ----
+  var events = (DATA.events || []).map(function (e) {
+    var s, en, k;
+    if (e.allDay) {
+      k = e.start < todayK && e.end > todayK ? todayK : e.start;
+      s = parseDayKey(e.start); en = parseDayKey(e.end);
+    } else {
+      s = new Date(e.start); en = new Date(e.end); k = dayKey(s);
+      if (k < todayK && en > now) k = todayK;
+    }
+    return { e: e, s: s, en: en, k: k };
+  }).filter(function (x) { return x.en > now || (x.e.allDay && x.k >= todayK); });
+
+  var html = '';
+  var total = groups.overdue.length + groups.today.length + groups.tomorrow.length + groups.upcoming.length + groups.nodate.length;
+
+  if (groups.overdue.length) html += section('overdue', '⚠️ Overdue', groups.overdue, true);
+  html += groups.today.length ? section('today', '📌 Today', groups.today, false)
+        : '<div class="section today"><h3>📌 Today</h3>' +
+          (groups.overdue.length ? '<div class="empty">Nothing new due today</div>'
+            : '<div class="all-clear"><div class="big">🎉</div><div>All done for today!</div></div>') + '</div>';
+  if (groups.tomorrow.length) html += section('tomorrow', '🕐 Tomorrow', groups.tomorrow, false);
+  if (groups.upcoming.length) html += section('upcoming', '🗓️ Upcoming', groups.upcoming, true);
+  if (groups.nodate.length) html += section('nodate', '📝 No due date', groups.nodate, false);
+  if (groups.later) html += '<div class="empty">+ ' + plural(groups.later, 'more task') + ' due after ' + SETTINGS.UPCOMING_DAYS + ' days</div>';
+
+  if (events.length) {
+    html += '<div class="section"><h3>📅 Calendar <span class="count">' + events.length + '</span></h3>';
+    var lastK = '';
+    events.slice(0, 25).forEach(function (x) {
+      if (x.k !== lastK) {
+        lastK = x.k;
+        html += '<div class="day-label">' + (x.k === todayK ? 'Today' : x.k === tomorrowK ? 'Tomorrow' : shortDate(x.k)) + '</div>';
+      }
+      var running = !x.e.allDay && x.s <= now && x.en > now;
+      var time = x.e.allDay ? 'All day' : fmtTimeP(x.s) + '<br>' + fmtTimeP(x.en);
+      html += '<div class="event' + (running ? ' now' : '') + '" style="border-left-color:' + esc(x.e.color || '#79c0ff') + '">' +
+        '<div class="event-time">' + time + '</div>' +
+        '<div class="event-title">' + esc(x.e.title) + (running ? ' <span class="hint">• now</span>' : '') + '</div></div>';
+    });
+    html += '</div>';
+  }
+  html += '<div style="height:34px"></div>';
+
+  var right = document.getElementById('right');
+  var scroll = right.scrollTop;
+  right.innerHTML = html;
+  right.scrollTop = scroll;
+
+  // ---- Summary pills ----
+  var sum = '';
+  if (groups.overdue.length) sum += '<span class="pill warn">' + groups.overdue.length + ' overdue</span>';
+  sum += '<span class="pill today">' + plural(groups.today.length, 'task') + ' today</span>';
+  sum += '<span class="pill">' + total + ' open</span>';
+  document.getElementById('summary').innerHTML = sum;
+
+  // ---- Next event ----
+  var ne = null;
+  for (var i = 0; i < events.length; i++) { if (!events[i].e.allDay && events[i].en > now) { ne = events[i]; break; } }
+  var neBox = document.getElementById('nextEvent');
+  if (ne) {
+    var mins = Math.round((ne.s - now) / 60000);
+    var when;
+    if (mins <= 0) when = 'Happening now · ends ' + fmtTimeP(ne.en);
+    else if (mins < 60) when = 'In ' + mins + ' min · ' + fmtTimeP(ne.s);
+    else if (ne.k === todayK) when = 'Today ' + fmtTimeP(ne.s) + ' · in ' + Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm';
+    else when = (ne.k === tomorrowK ? 'Tomorrow' : shortDate(ne.k)) + ' · ' + fmtTimeP(ne.s);
+    neBox.style.display = '';
+    neBox.style.borderLeftColor = ne.e.color || '';
+    neBox.innerHTML = '<div class="label">Next up</div><div class="title">' + esc(ne.e.title) + '</div><div class="when">' + when + '</div>';
+  } else neBox.style.display = 'none';
+
+  // ---- Weather ----
+  var wBox = document.getElementById('weather');
+  var w = DATA.weather;
+  if (w && DATA.config && DATA.config.showWeather) {
+    var wi = WEATHER[w.code] || ['🌡️', ''];
+    var icon = (!w.isDay && w.code <= 1) ? '🌙' : wi[0];
+    wBox.style.display = '';
+    wBox.innerHTML = '<div class="icon">' + icon + '</div><div class="temp">' + w.temp + '°</div>' +
+      '<div class="meta">' + wi[1] + '<br>↑' + w.max + '° ↓' + w.min + '° · 💧' + (w.rain || 0) + '%</div>';
+  } else wBox.style.display = 'none';
+
+  // ---- Prayer times (optional) ----
+  var pBox = document.getElementById('prayer');
+  var p = DATA.prayer;
+  if (p && DATA.config && DATA.config.showPrayer) {
+    var names = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+    var nowHM = pad(now.getHours()) + ':' + pad(now.getMinutes());
+    var nextName = null;
+    for (var j = 0; j < names.length; j++) { if (p[names[j]] > nowHM) { nextName = names[j]; break; } }
+    pBox.style.display = '';
+    document.body.className = 'with-prayer';
+    pBox.innerHTML = names.map(function (x) {
+      var hm = p[x].split(':'); var d = new Date(); d.setHours(+hm[0], +hm[1]);
+      return '<div' + (x === nextName ? ' class="next"' : '') + '><span>' + x + '</span>' + fmtTime(d) + '</div>';
+    }).join('');
+  } else { pBox.style.display = 'none'; document.body.className = ''; }
+
+  updateStatus();
+}
+
+function section(cls, title, list, showDate) {
+  var h = '<div class="section ' + cls + '"><h3>' + title + ' <span class="count">' + list.length + '</span></h3>';
+  list.forEach(function (t) {
+    var meta = [];
+    if (showDate && t.due) meta.push(shortDate(t.due));
+    if (t.list) meta.push(esc(t.list));
+    h += '<div class="task" data-id="' + esc(t.id) + '" data-list="' + esc(t.listId) + '">' +
+      '<div class="check" data-action="check">✓</div>' +
+      '<div class="task-body"><div class="task-title">' + esc(t.title) + '</div>' +
+      '<div class="task-meta">' + meta.join(' · ') + '</div></div></div>';
+  });
+  return h + '</div>';
+}
+
+/* ===================== Tap to complete ===================== */
+document.getElementById('right').addEventListener('click', function (ev) {
+  var chk = ev.target.closest ? ev.target.closest('[data-action="check"]') : null;
+  if (!chk) return;
+  if (DATA && DATA.config && !DATA.config.allowComplete) return;
+  var row = chk.parentNode;
+  var id = row.getAttribute('data-id'), listId = row.getAttribute('data-list');
+
+  // First tap arms it, second tap completes it (prevents accidental taps)
+  if (armedTask !== id) {
+    clearArmed();
+    armedTask = id;
+    chk.className = 'check armed';
+    var meta = row.querySelector('.task-meta');
+    meta.setAttribute('data-old', meta.innerHTML);
+    meta.innerHTML = '<span class="hint">Tap again to mark done</span>';
+    armTimer = setTimeout(clearArmed, 3500);
+    return;
+  }
+  clearTimeout(armTimer); armedTask = null;
+  row.className = 'task done';
+  DATA.tasks = DATA.tasks.filter(function (t) { return t.id !== id; });
+  setTimeout(render, 380);
+  if (!isDemo) {
+    apiGet({ action: 'complete', list: listId, task: id }, function () {},
+      function () { setStatus('err', 'Could not complete task'); fetchData(); });
+  }
+});
+function clearArmed() {
+  clearTimeout(armTimer);
+  if (!armedTask) return;
+  var chk = document.querySelector('.check.armed');
+  if (chk) {
+    chk.className = 'check';
+    var meta = chk.parentNode.querySelector('.task-meta');
+    if (meta && meta.getAttribute('data-old') !== null) meta.innerHTML = meta.getAttribute('data-old');
+  }
+  armedTask = null;
+}
+
+// At night, tap the screen to brighten it for one minute
+document.getElementById('night').addEventListener('click', function () {
+  nightWakeUntil = Date.now() + 60000; tick();
+});
+
+/* ===================== Demo data (shown when no API link is given) ===================== */
+function demoData() {
+  var t = new Date(); var k = function (x) { return dayKey(addDays(t, x)); };
+  var at = function (dd, h, m) { var d = addDays(t, dd); d.setHours(h, m, 0, 0); return d.toISOString(); };
+  return {
+    now: t.toISOString(),
+    tasks: [
+      { id: '1', listId: 'a', list: 'Work', title: 'Send proposal to client', due: k(-1) },
+      { id: '2', listId: 'a', list: 'Work', title: 'Finish monthly report', due: k(0) },
+      { id: '3', listId: 'b', list: 'Personal', title: 'Pay electricity bill', due: k(0) },
+      { id: '4', listId: 'a', list: 'Work', title: 'Prepare slides for team meeting', due: k(1) },
+      { id: '5', listId: 'b', list: 'Personal', title: 'Book doctor appointment', due: k(3) },
+      { id: '6', listId: 'b', list: 'Personal', title: 'Start reading new book', due: null }
+    ],
+    events: [
+      { title: 'Team stand-up', start: at(0, t.getHours() + 1, 0), end: at(0, t.getHours() + 1, 30), allDay: false, calendar: 'Work', color: '#79c0ff' },
+      { title: 'Gym', start: at(0, 19, 0), end: at(0, 20, 0), allDay: false, calendar: 'Personal', color: '#7ee2a8' },
+      { title: 'Project review', start: at(1, 11, 0), end: at(1, 12, 0), allDay: false, calendar: 'Work', color: '#79c0ff' }
+    ],
+    weather: { temp: 24, humidity: 60, code: 1, isDay: true, max: 27, min: 15, rain: 5 },
+    prayer: { Fajr: '05:12', Dhuhr: '11:58', Asr: '15:04', Maghrib: '17:15', Isha: '18:33' },
+    config: { allowComplete: true, showWeather: true, showPrayer: false },
+    errors: []
+  };
+}
+
+/* ===================== Start ===================== */
+function start() {
+  tick(); setInterval(tick, 1000);
+  fetchData(); setInterval(fetchData, SETTINGS.REFRESH_MINUTES * 60000);
+  // Full reload every few hours: frees memory on the old phone and picks up any change you made to this page
+  setTimeout(function () { location.reload(); }, SETTINGS.FULL_RELOAD_HOURS * 3600000);
+}
+start();
+</script>
+</body>
+</html>
