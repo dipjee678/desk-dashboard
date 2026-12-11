@@ -72,6 +72,14 @@
   .stat b { display: block; font-family: "Space Grotesk", sans-serif; font-size: 5.4vh; font-weight: 500; line-height: 1.1; }
   .stat small { font-size: 2.7vh; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
   .stat.warn b { color: var(--warn); }
+  .sync { display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; }
+  .sync svg { width: 5.4vh; height: 5.4vh; fill: none; stroke: var(--b); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .sync small { margin-top: .5vh; }
+  .sync.busy svg { animation: spin .9s linear infinite; }
+  .sync.ok svg { stroke: var(--green); }
+  .sync.fail svg { stroke: var(--warn); }
+  .sync:active { transform: scale(.94); }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .stat.good b { color: var(--green); }
 
   /* ---------- Focus card ---------- */
@@ -205,6 +213,7 @@
     .app { grid-template-columns: 1fr; grid-template-rows: 40vh 1fr; padding: 2vh; gap: 2vh; }
     .greet { font-size: 3.4vh; } .brief { font-size: 2.2vh; min-height: 2.8vh; } .spark { width: 2.2vh; height: 2.2vh; }
     .stat b { font-size: 3vh; } .stat small { font-size: 1.5vh; } .stat { min-width: 6vh; padding: .6vh 1vh; }
+    .sync svg { width: 3vh; height: 3vh; }
     .focus .lbl { font-size: 1.5vh; } .focus .ttl { font-size: 3vh; } .focus .meta { font-size: 1.8vh; } .done-btn { font-size: 1.9vh; }
     .grp-h { font-size: 1.7vh; } .row-t { font-size: 2.4vh; } .row-t small, .chip { font-size: 1.6vh; }
     .ring { width: 3vh; height: 3vh; font-size: 1.7vh; } .status { font-size: 1.5vh; } .empty { font-size: 2vh; }
@@ -291,7 +300,9 @@
           <span id="briefText">Syncing your day…</span>
         </div>
       </div>
-      <div class="stats" id="stats"></div>
+      <div class="stats"><div class="stats" id="stats"></div>
+        <div class="stat sync" id="syncBtn"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg><small id="syncLbl">Sync</small></div>
+      </div>
     </div>
     <div class="focus empty" id="focus"><div class="body"><div class="lbl">Focus now</div><div class="ttl">Loading…</div></div></div>
     <div class="list" id="list"></div>
@@ -472,12 +483,14 @@ function tick() {
 }
 
 /* ================= Data ================= */
-function fetchData() {
-  if (isDemo) { DATA = demo(); lastOk = new Date(); render(); return; }
+function fetchData(cb) {
+  cb = typeof cb === 'function' ? cb : function () {};
+  if (isDemo) { DATA = DATA || demo(); lastOk = new Date(); render(); setTimeout(function () { cb(true); }, 600); return; }
   apiGet({}, function (d) {
-    DATA = d; lastOk = new Date(); render();
+    DATA = d; lastOk = new Date(); render(); cb(true);
     if (!musicStarted && d.config && d.config.spotify) { musicStarted = true; pollMusic(); }   // start Spotify as soon as it's known to be on
   }, function (err) {
+    cb(false);
     if (err === 'Invalid key') return setStatus('err', 'Wrong key: check the link');
     setStatus('err', 'Offline' + (lastOk ? ' · last sync ' + fmtP(lastOk) : ' · retrying'));
   });
@@ -860,6 +873,35 @@ function demoMusic() {
     progress: 74000, duration: 213000, volume: 60, supportsVolume: true,
     art: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff3d77"/><stop offset="1" stop-color="#3a1c71"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><circle cx="50" cy="56" r="22" fill="#ffb347" opacity=".9"/><rect y="62" width="100" height="38" fill="#1a1033"/></svg>') };
 }
+
+/* ================= Manual sync button =================
+   Tap: refresh tasks, calendar, weather and Spotify now.
+   Hold 1.5 s: reload the whole page (picks up a new index.html from GitHub). */
+var syncHold = null, syncHeld = false;
+function syncAll() {
+  var btn = $('syncBtn');
+  if (btn.className.indexOf('busy') >= 0) return;
+  btn.className = 'stat sync busy'; $('syncLbl').textContent = 'Syncing';
+  setStatus('wait', 'Syncing…');
+  var finished = function (ok) {
+    btn.className = 'stat sync ' + (ok ? 'ok' : 'fail'); $('syncLbl').textContent = ok ? 'Synced' : 'Failed';
+    setTimeout(function () { btn.className = 'stat sync'; $('syncLbl').textContent = 'Sync'; }, 2500);
+  };
+  fetchData(finished);
+  pollMusic();
+  if ($('sheet').className.indexOf('on') >= 0) loadDevices();
+}
+function holdStart() {
+  syncHeld = false; clearTimeout(syncHold);
+  syncHold = setTimeout(function () { syncHeld = true; $('syncLbl').textContent = 'Reload'; setStatus('wait', 'Reloading page…'); location.reload(); }, 1500);
+}
+function holdEnd() { clearTimeout(syncHold); }
+$('syncBtn').addEventListener('touchstart', holdStart, { passive: true });
+$('syncBtn').addEventListener('mousedown', holdStart);
+$('syncBtn').addEventListener('touchend', holdEnd);
+$('syncBtn').addEventListener('mouseup', holdEnd);
+$('syncBtn').addEventListener('mouseleave', holdEnd);
+$('syncBtn').addEventListener('click', function () { if (!syncHeld) syncAll(); });
 
 /* ================= Start ================= */
 tick(); setInterval(tick, 1000);
